@@ -762,11 +762,7 @@ def _build_bot_ai(job: dict[str, Any]) -> Any:
         ignore_disk_history=True,
         forced_opening=job.get("opening"),
     )
-    bot_ai._cp_recorded = set()
-    bot_ai._cp_rows = []
-    bot_ai._supply_blocked_sec = 0.0
-    bot_ai._last_step_time = 0.0
-    bot_ai._workers_lost = 0
+    CheckpointTelemetryMixin._init_telemetry(bot_ai)
     if not hasattr(bot_ai, "_used_tumors"):
         bot_ai._used_tumors = set()
 
