@@ -98,3 +98,6 @@
 
 ## v33 (2026-11-26)
 - v33 Mid/Late arena fixes: fix clearing squad self-blocking Nexus 5x5 footprint (perimeter 5.5-tile guard + pending Nexus step-off); fix Parasitic Bomb split only nudging bombed unit while <3.5 tiles from allies (no Skytoss fleet DPS pause); Tempests hold ground range vs Sieged Tanks + Immortal Sieged Tank focus-fire
+
+## v34 (2026-11-26)
+- v34: fix root protoss_builds.yml sync (13-pylon/21-pylon, no premature 21-gas) + auto-sync StandProtoss into sc2_zvt_bot git repo

@@ -213,24 +213,23 @@ Builds:
 
     MacroProtoss:
         ConstantWorkerProductionTill: 22
-        AutoSupplyAtSupply: 23
+        AutoSupplyAtSupply: 21
         OpeningBuildOrder:
-            - 14 pylon @ ramp
+            - 13 pylon @ ramp
             - 15 chrono @ nexus
             - 16 gate @ ramp
             - 17 gas
             - 19 nexus
             - 20 core @ ramp
-            - 21 gas
-            - 22 pylon
+            - 21 pylon
 
     # Dedicated PvP 2-Gate Cyber Robo opening loaded inside MacroProtoss.on_start()
     # when enemy_race == Race.Protoss (keeps chosen_opening == "MacroProtoss").
     MacroProtossPvP:
         ConstantWorkerProductionTill: 22
-        AutoSupplyAtSupply: 23
+        AutoSupplyAtSupply: 21
         OpeningBuildOrder:
-            - 14 pylon @ ramp
+            - 13 pylon @ ramp
             - 15 chrono @ nexus
             - 16 gate @ ramp
             - 17 gas
