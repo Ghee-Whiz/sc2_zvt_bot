@@ -41,9 +41,6 @@ DANGER_TO_AIR: set[UnitID] = {
     UnitID.MISSILETURRET,
     UnitID.SPORECRAWLER,
     UnitID.BUNKER,
-    UnitID.VIPER,
-    UnitID.INFESTOR,
-    UnitID.HIGHTEMPLAR,
 }
 TEMPEST_PRIORITY_TARGETS: set[UnitID] = {
     UnitID.SIEGETANKSIEGED,
@@ -137,12 +134,13 @@ class AirCombat(BaseCombat):
             attacking_maneuver: CombatManeuver = CombatManeuver()
             attacking_maneuver.add(KeepUnitSafe(unit=unit, grid=avoid_grid))
 
-            # Parasitic Bomb anti-splash split: ONLY nudge the bombed unit itself, and ONLY
-            # while another friendly air unit is actually inside the 3.5-tile splash radius!
-            # Never stop the rest of our healthy Skytoss fleet from attacking!
+            # Parasitic Bomb anti-splash split: ONLY split fast fragile light air (Phoenix) —
+            # NEVER interrupt slow 450-HP Carriers or Prismatic-Aligned Void Rays from firing
+            # (pausing Carrier Interceptor DPS for 7s loses fights vs 18 Corruptors!).
             if (
                 bombed_units
                 and len(units) >= 2
+                and type_id == UnitID.PHOENIX
                 and unit.has_buff(BuffId.PARASITICBOMB)
             ):
                 near_allies = [

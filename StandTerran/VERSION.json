@@ -1,8 +1,8 @@
 {
   "bot_name": "StandTerran",
   "race": "Terran",
-  "version": "36",
-  "policy_sha256": "c7b5193202ca",
-  "updated_at": "2026-11-26 09:16:21",
-  "notes": "Replace SIEGETANKSIEGED STOP with UNSIEGE when SCV-line flooded (0% SCV FF + kills min-range lings) and guard defensive re-siege when swarmed <4.5t"
+  "version": "37",
+  "policy_sha256": "3d1ace9285b1",
+  "updated_at": "2026-11-26 11:06:31",
+  "notes": "Fix swarmed_alone tank unsiege bug (previously fell through to near_any) + 3.2t velocity-lead SCV guard ring vs fast melee"
 }

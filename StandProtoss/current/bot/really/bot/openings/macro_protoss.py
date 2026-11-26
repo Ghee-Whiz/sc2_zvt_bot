@@ -313,7 +313,13 @@ class MacroProtoss(OpeningBase):
         ]
         if a_threats:
             return True
-        if self.ai.time < 270.0 and self.ai.mediator.get_did_enemy_rush:
+        # `get_did_enemy_rush` latches permanently once triggered (even from 1 early Zergling!):
+        # only treat it as active early pressure while our army is still thin (< 16 supply).
+        if (
+            self.ai.time < 270.0
+            and self.ai.mediator.get_did_enemy_rush
+            and self.ai.supply_army < 16
+        ):
             return True
         if self.ai.time < 270.0 and any(
             s.type_id == UnitTypeId.BUNKER
@@ -3816,7 +3822,7 @@ class MacroProtoss(OpeningBase):
             if other_air:
                 center = Point2(cy_center(other_air))
                 q_dist = (
-                    15.5
+                    19.0
                     if (own_army[UnitTypeId.TEMPEST] or own_army[UnitTypeId.CARRIER])
                     else 12.5
                 )

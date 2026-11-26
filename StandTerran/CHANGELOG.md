@@ -107,3 +107,6 @@
 
 ## v36 (2026-11-26)
 - Replace SIEGETANKSIEGED STOP with UNSIEGE when SCV-line flooded (0% SCV FF + kills min-range lings) and guard defensive re-siege when swarmed <4.5t
+
+## v37 (2026-11-26)
+- Fix swarmed_alone tank unsiege bug (previously fell through to near_any) + 3.2t velocity-lead SCV guard ring vs fast melee

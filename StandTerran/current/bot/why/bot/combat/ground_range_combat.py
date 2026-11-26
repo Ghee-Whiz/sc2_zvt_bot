@@ -817,17 +817,25 @@ class GroundRangeCombat(BaseCombat):
                     elif fd2 <= 4.62:
                         friendly_outer += 1
                 score -= friendly_inner * 12.0 + friendly_outer * 5.5
-            # Strict SCV splash avoidance during Zergling/Zealot mineral-line runbys (2.25-tile guard ring!)
+            # Strict SCV splash avoidance during Zergling/Zealot mineral-line runbys!
+            # Fast melee (Speedling/Baneling/Zealot) sprint ~2.0-2.5t between aim and impact,
+            # so use a 3.2t velocity-lead guard ring vs fast melee (2.25t vs slower units).
             scv_inner = 0
             scv_outer = 0
             if self.ai.workers:
+                fast_melee = cand.type_id in {
+                    UnitID.ZERGLING,
+                    UnitID.BANELING,
+                    UnitID.ZEALOT,
+                }
+                scv_outer_d2 = 10.24 if fast_melee else 5.06  # 3.2t vs 2.25t
                 for w in self.ai.workers:
                     wd2 = cy_distance_to_squared(cpos, w.position)
-                    if wd2 <= 2.25:  # <= 1.5 tiles (lethal 40-dmg splash to 45-HP SCVs!)
+                    if wd2 <= 2.56:  # <= 1.6 tiles (lethal 40-dmg splash to 45-HP SCVs!)
                         scv_inner += 1
-                    elif wd2 <= 5.06:  # 1.5 - 2.25 tiles (outer ring + Speedling movement lead)
+                    elif wd2 <= scv_outer_d2:
                         scv_outer += 1
-                score -= scv_inner * 22.0 + scv_outer * 11.0
+                score -= scv_inner * 24.0 + scv_outer * 12.0
             # Massively reward clean zero-FF backline/approaching-wave splash!
             if (friendly_inner + friendly_outer + scv_inner + scv_outer) == 0:
                 score += 20.0
@@ -898,16 +906,19 @@ class GroundRangeCombat(BaseCombat):
             return
 
         # Stay sieged when holding a strategic defensive position (unless swarmed inside min range with no bio!)
-        if hold_defensive and defensive_anchor is not None:
-            swarmed_alone = not friendly_bio and any(
-                cy_distance_to_squared(tank.position, e.position) < 5.29
-                for e in ground_combat_enemies
-            )
-            if (
-                not swarmed_alone
-                and cy_distance_to_squared(tank.position, defensive_anchor) <= 81.0
-            ):
-                return
+        swarmed_alone = not friendly_bio and any(
+            cy_distance_to_squared(tank.position, e.position) < 5.29
+            for e in ground_combat_enemies
+        )
+        if swarmed_alone:
+            tank(AbilityId.UNSIEGE_UNSIEGE)
+            return
+        if (
+            hold_defensive
+            and defensive_anchor is not None
+            and cy_distance_to_squared(tank.position, defensive_anchor) <= 81.0
+        ):
+            return
 
         # No ground targets within 14.5 tiles -> unsiege to advance with the army
         near_any = [

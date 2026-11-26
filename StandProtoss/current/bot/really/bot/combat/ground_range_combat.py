@@ -208,6 +208,7 @@ class GroundRangeCombat(BaseCombat):
                 if (
                     strong_army
                     or not only_enemy_units
+                    or (killing_tank and len(only_enemy_units) <= len(sieged_tanks) + 3)
                     or self.iwsp_should_engage(units, close_enemy)
                 ):
                     eff_range = (

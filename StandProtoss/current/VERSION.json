@@ -1,8 +1,8 @@
 {
   "bot_name": "StandProtoss",
   "race": "Protoss",
-  "version": "34",
-  "policy_sha256": "cca778b3b34e",
-  "updated_at": "2026-11-26 11:04:56",
-  "notes": "v34: fix root protoss_builds.yml sync (13-pylon/21-pylon, no premature 21-gas) + auto-sync StandProtoss into sc2_zvt_bot git repo"
+  "version": "35",
+  "policy_sha256": "93b7c6db4e22",
+  "updated_at": "2026-11-26 11:08:38",
+  "notes": "v35: fix Skytoss regression (remove VIPER/INFESTOR/HT from DANGER_TO_AIR & restrict Parasitic Bomb split to Phoenix so Carriers never lose DPS); gate permanent Ares get_did_enemy_rush latch behind supply_army<16 (fixes post-clear expansion lock); Tempest 19-tile tank sight & Immortal undefended-Tank engage"
 }

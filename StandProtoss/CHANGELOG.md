@@ -101,3 +101,6 @@
 
 ## v34 (2026-11-26)
 - v34: fix root protoss_builds.yml sync (13-pylon/21-pylon, no premature 21-gas) + auto-sync StandProtoss into sc2_zvt_bot git repo
+
+## v35 (2026-11-26)
+- v35: fix Skytoss regression (remove VIPER/INFESTOR/HT from DANGER_TO_AIR & restrict Parasitic Bomb split to Phoenix so Carriers never lose DPS); gate permanent Ares get_did_enemy_rush latch behind supply_army<16 (fixes post-clear expansion lock); Tempest 19-tile tank sight & Immortal undefended-Tank engage
