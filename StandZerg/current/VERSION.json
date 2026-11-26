@@ -1,0 +1,8 @@
+{
+  "bot_name": "StandZerg",
+  "race": "Zerg",
+  "version": "0.28.4",
+  "policy_sha256": "bb2c3ad9384a",
+  "updated_at": "2026-11-26 09:21:15",
+  "notes": "MacroLingHydra Corruptor Carrier-first capital weighting + mid-fight commitment, Viper Psionic Storm dodge, multi-Viper Abduct/PBomb deduplication, and Blinding Cloud priority on clustered Sieged Tanks/Lurkers; fix micro_arena 2/3 badge rounding"
+}
