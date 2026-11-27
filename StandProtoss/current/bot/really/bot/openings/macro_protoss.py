@@ -738,7 +738,19 @@ class MacroProtoss(OpeningBase):
             )
         except Exception:
             pass
-        colossus_cap = 0 if enemy_vikings >= 4 else (4 if self.ai.enemy_race == Race.Zerg else 3)
+        storm_done_comp = UpgradeId.PSISTORMTECH in self.ai.state.upgrades
+        vikings_shut_colossi_comp = (
+            enemy_vikings >= 8 or (enemy_vikings >= 4 and storm_done_comp)
+        )
+        colossus_cap = (
+            0
+            if vikings_shut_colossi_comp
+            else (
+                2
+                if enemy_vikings >= 4
+                else (4 if self.ai.enemy_race == Race.Zerg else 3)
+            )
+        )
         want_more_colossi = has_bay and num_colossi < colossus_cap
 
         if not has_core:
@@ -834,7 +846,7 @@ class MacroProtoss(OpeningBase):
         )
         want_ht_for_archon = (
             has_ta
-            and self.ai.vespene >= (550 if skytoss_ramping else 400)
+            and self.ai.vespene >= (550 if skytoss_ramping else 275)
             and len(own_army[UnitTypeId.ARCHON]) < 6
         )
 
@@ -1540,12 +1552,16 @@ class MacroProtoss(OpeningBase):
             )
         except Exception:
             pass
+        storm_done_macro = UpgradeId.PSISTORMTECH in self.ai.state.upgrades
+        vikings_shut_colossi = (
+            enemy_vikings >= 8 or (enemy_vikings >= 4 and storm_done_macro)
+        )
         colossus_cap = (
             0
-            if (enemy_vikings >= 4 or muta_defense)
+            if (vikings_shut_colossi or muta_defense)
             else (
                 2
-                if (want_any_skytoss and has_beacon_ready)
+                if (enemy_vikings >= 4 or (want_any_skytoss and has_beacon_ready))
                 else (4 if self.ai.enemy_race == Race.Zerg else 3)
             )
         )
@@ -1572,7 +1588,7 @@ class MacroProtoss(OpeningBase):
             }
         )
         if self.ai.enemy_race == Race.Terran:
-            immortal_cap = 9 if enemy_heavy_mech >= 5 else 7
+            immortal_cap = 7 if enemy_heavy_mech >= 5 else 5
         elif muta_defense:
             immortal_cap = 4
         elif want_any_skytoss and (has_beacon_ready or ready_bases >= 3):
@@ -1591,8 +1607,9 @@ class MacroProtoss(OpeningBase):
             and self.ai.time >= 540.0
         )
 
-        # Always reserve for early Immortals under pressure (except pure-Marine rushes!) or in PvZ (< 3 Immortals),
-        # but past 6:00 NEVER starve WarpGates if our army is thin (< 28) or we already have 5+ Immortals!
+        # Always reserve for early Immortals (<6:00, <3 Immortals), and do a short reserve for
+        # Colossus #1/#2 once nearly affordable (>=150m/150g). NEVER freeze 8-12 WarpGates or
+        # HT/Archon warp-ins past 6:00 just to save for Immortal #4-#17!
         allow_robo_reserve = (
             (
                 cur_stalkers_now >= 4
@@ -1602,7 +1619,16 @@ class MacroProtoss(OpeningBase):
             )
             and not early_marine_rush
             and not (self.ai.time >= 360.0 and self.ai.supply_army < 28)
-            and not (self.ai.time >= 360.0 and num_immortals >= 5 and not want_colossus_now)
+            and not (self.ai.time >= 360.0 and num_immortals >= 3 and not want_colossus_now)
+        )
+        allow_immortal_reserve = allow_robo_reserve and (
+            self.ai.time < 360.0 or num_immortals < 3
+        )
+        allow_colossus_reserve = (
+            (allow_robo_reserve or (self.ai.enemy_race == Race.Zerg and num_colossi < 2))
+            and num_colossi < 2
+            and self.ai.minerals >= 150
+            and self.ai.vespene >= 150
         )
         num_carriers_now = len(own_army[UnitTypeId.CARRIER]) + int(
             cy_unit_pending(self.ai, UnitTypeId.CARRIER)
@@ -1669,7 +1695,7 @@ class MacroProtoss(OpeningBase):
                         robo.train(UnitTypeId.COLOSSUS)
                         num_colossi += 1
                         want_colossus_now = num_colossi < colossus_cap
-                    elif allow_robo_reserve or (self.ai.enemy_race == Race.Zerg and num_colossi < 2):
+                    elif allow_colossus_reserve:
                         saving_for_robo = True
                         break
                 elif need_obs_now:
@@ -1682,7 +1708,7 @@ class MacroProtoss(OpeningBase):
                         robo.train(UnitTypeId.IMMORTAL)
                         num_immortals += 1
                         want_immortal_now = num_immortals < immortal_cap
-                    elif allow_robo_reserve:
+                    elif allow_immortal_reserve:
                         saving_for_robo = True
                         break
 
@@ -1915,7 +1941,11 @@ class MacroProtoss(OpeningBase):
         # 3c-ii. Direct paired HighTemplar -> Archon production when TemplarArchive is ready
         #        (runs AFTER Stargate Carriers/Tempests/Phoenixes and respects `saving_for_carrier`!)
         has_ta_ready = any(s.is_ready for s in own_structs[UnitTypeId.TEMPLARARCHIVE])
-        if has_ta_ready and not saving_for_robo and not saving_for_carrier:
+        if (
+            has_ta_ready
+            and (not saving_for_robo or self.ai.vespene >= 250)
+            and not saving_for_carrier
+        ):
             cur_archons = len(own_army[UnitTypeId.ARCHON]) + int(
                 cy_unit_pending(self.ai, UnitTypeId.ARCHON)
             )
@@ -2694,14 +2724,14 @@ class MacroProtoss(OpeningBase):
                     ):
                         _queue_tech(UnitTypeId.FLEETBEACON)
 
-            # High-gas Storm/Archon tech (in PvT AND PvZ wait until >=2 Colossi or 7:00 so
-            # TemplarArchive never steals 200g from Colossus #1-#2, then immediately drops for Storm!)
+            # High-gas Storm/Archon tech (in PvT AND PvZ wait until >=2 Colossi or Vikings>=3 or 6:40-7:00
+            # so TemplarArchive never steals 200g from Colossus #1-#2, then immediately drops at 200g for Storm!)
             colossi_ready_for_ta = (
                 (self.ai.enemy_race == Race.Protoss)
                 or num_colossi >= 2
-                or enemy_vikings >= 4
+                or enemy_vikings >= 3
                 or muta_defense
-                or self.ai.time >= (420.0 if self.ai.enemy_race == Race.Zerg else 450.0)
+                or self.ai.time >= (420.0 if self.ai.enemy_race == Race.Zerg else 400.0)
             )
             pvt_colossi_ready = (
                 self.ai.enemy_race != Race.Terran
@@ -2712,12 +2742,17 @@ class MacroProtoss(OpeningBase):
             pvz_fast_archon = (
                 self.ai.enemy_race == Race.Zerg and not self._early_roach_warren_seen
             )
+            ta_gas_floor = (
+                200
+                if (muta_defense or pvz_fast_archon or self.ai.enemy_race == Race.Terran)
+                else 300
+            )
             if (
                 (can_add_tech or muta_defense)
                 and not has_ta
                 and any(s.is_ready for s in own_structs[UnitTypeId.TWILIGHTCOUNCIL])
-                and self.ai.time >= (300.0 if (muta_defense or pvz_fast_archon) else 360.0)
-                and self.ai.vespene >= (200 if muta_defense else (200 if pvz_fast_archon else 350))
+                and self.ai.time >= (300.0 if (muta_defense or pvz_fast_archon) else 345.0)
+                and self.ai.vespene >= ta_gas_floor
                 and safe_for_heavy_tech
                 and colossi_ready_for_ta
             ):
@@ -2725,8 +2760,24 @@ class MacroProtoss(OpeningBase):
 
             # Reactive Stargate immediately vs enemy air OR anti-Lurker/anti-Disruptor Skytoss;
             # situational early Stargate when scouting confirms a greedy/macro opponent; else safe 3-base timing!
+            # In PvT against ground Bio-Tank (no air/cloak seen), hold blind Stargate until TemplarArchive
+            # is down (or 8:00) so we NEVER drain 300m/300g into Stargate+Oracle right before 7:00 Bio-Tank!
             early_sg_ok = self._scouted_early_oracle_window(
                 ready_bases, has_robo, has_bay
+            )
+            blind_sg_ok = (
+                can_add_tech
+                and ready_bases >= 3
+                and self.ai.supply_army >= 36
+                and pvt_colossi_ready
+                and (
+                    (self.ai.enemy_race != Race.Terran and self.ai.time >= 345.0)
+                    or (
+                        self.ai.enemy_race == Race.Terran
+                        and self.ai.time >= 435.0
+                        and (has_ta or self.ai.time >= 480.0)
+                    )
+                )
             )
             if (
                 (
@@ -2736,14 +2787,8 @@ class MacroProtoss(OpeningBase):
                     or want_pvt_tempests
                     or muta_defense
                 )
-                or (can_add_tech and early_sg_ok)
-                or (
-                    can_add_tech
-                    and self.ai.time >= 345.0
-                    and ready_bases >= 3
-                    and self.ai.supply_army >= 36
-                    and pvt_colossi_ready
-                )
+                or (can_add_tech and early_sg_ok and self.ai.enemy_race != Race.Terran)
+                or blind_sg_ok
             ) and not has_sg:
                 if want_any_skytoss or want_pvt_tempests:
                     macro.add(TechUp(UnitTypeId.STARGATE, self._macro_location))
@@ -3784,15 +3829,25 @@ class MacroProtoss(OpeningBase):
                         )
                     closest_e = cy_closest_to(u.position, valid)
                     dist_sq = cy_distance_to_squared(u.position, closest_e.position)
+                    near_bat = (
+                        cy_closest_to(u.position, ready_bats) if ready_bats else None
+                    )
+                    # Only duck back to a Shield Battery if it's RIGHT nearby (<=10 tiles) AND weapon
+                    # is on cooldown — NEVER walk 18 tiles across two bases abandoning Immortals/Zealots!
                     if (
-                        u.shield_percentage < 0.45
-                        and ready_bats
+                        near_bat is not None
+                        and u.shield_percentage < 0.45
+                        and u.weapon_cooldown > 0
                         and not killing_home_lurker
+                        and cy_distance_to_squared(u.position, near_bat.position) <= 100.0
+                        and (
+                            u.type_id not in {UnitTypeId.COLOSSUS, UnitTypeId.IMMORTAL}
+                            or u.health_percentage < 0.35
+                        )
                     ):
-                        bat = cy_closest_to(u.position, ready_bats)
                         m.add(
                             PathUnitToTarget(
-                                u, ground_grid, bat.position, success_at_distance=3.5
+                                u, ground_grid, near_bat.position, success_at_distance=3.5
                             )
                         )
                     elif (

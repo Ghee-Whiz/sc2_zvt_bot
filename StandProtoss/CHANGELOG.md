@@ -107,3 +107,6 @@
 
 ## v36 (2026-11-26)
 - v36: fix 0-6 PvZ (delay Skytoss to 9:30/4-base/85-army; loop all idle Robos & rush 2 Colossi before Zerg 7:00 wave; stop Air upgrade gas drain before Carriers; power & fortify outer bases with Pylons+Cannons+Batteries+threatened-base warp-ins; fix _evacuate_probes ping-pong death loop; add HT Feedback vs Vipers/Ghosts/Infestors/Medivacs; cancel Ares enemy-side Nexus hijack; fix ProxyMarauder 1-base pressure lock)
+
+## v37 (2026-11-26)
+- v37: fix PvT Bio-Tank losses (stop saving_for_robo from freezing 8-12 WarpGates & HTs past 6:00; cap PvT Immortals 5-7 instead of 17; keep 2 Colossi vs 4-7 Vikings until PsiStorm finishes; drop PvT TemplarArchive at 200g & hold blind PvT Stargate until TA/8:00 for faster Blink+Charge+Storm; fix home_ranged 18-tile Battery abandonment)
