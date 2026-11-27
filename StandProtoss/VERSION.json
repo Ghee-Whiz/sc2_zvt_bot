@@ -1,8 +1,8 @@
 {
   "bot_name": "StandProtoss",
   "race": "Protoss",
-  "version": "35",
-  "policy_sha256": "93b7c6db4e22",
-  "updated_at": "2026-11-26 11:08:38",
-  "notes": "v35: fix Skytoss regression (remove VIPER/INFESTOR/HT from DANGER_TO_AIR & restrict Parasitic Bomb split to Phoenix so Carriers never lose DPS); gate permanent Ares get_did_enemy_rush latch behind supply_army<16 (fixes post-clear expansion lock); Tempest 19-tile tank sight & Immortal undefended-Tank engage"
+  "version": "36",
+  "policy_sha256": "56ea7828803c",
+  "updated_at": "2026-11-26 19:02:55",
+  "notes": "v36: fix 0-6 PvZ (delay Skytoss to 9:30/4-base/85-army; loop all idle Robos & rush 2 Colossi before Zerg 7:00 wave; stop Air upgrade gas drain before Carriers; power & fortify outer bases with Pylons+Cannons+Batteries+threatened-base warp-ins; fix _evacuate_probes ping-pong death loop; add HT Feedback vs Vipers/Ghosts/Infestors/Medivacs; cancel Ares enemy-side Nexus hijack; fix ProxyMarauder 1-base pressure lock)"
 }

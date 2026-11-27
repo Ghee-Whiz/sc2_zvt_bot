@@ -104,3 +104,6 @@
 
 ## v35 (2026-11-26)
 - v35: fix Skytoss regression (remove VIPER/INFESTOR/HT from DANGER_TO_AIR & restrict Parasitic Bomb split to Phoenix so Carriers never lose DPS); gate permanent Ares get_did_enemy_rush latch behind supply_army<16 (fixes post-clear expansion lock); Tempest 19-tile tank sight & Immortal undefended-Tank engage
+
+## v36 (2026-11-26)
+- v36: fix 0-6 PvZ (delay Skytoss to 9:30/4-base/85-army; loop all idle Robos & rush 2 Colossi before Zerg 7:00 wave; stop Air upgrade gas drain before Carriers; power & fortify outer bases with Pylons+Cannons+Batteries+threatened-base warp-ins; fix _evacuate_probes ping-pong death loop; add HT Feedback vs Vipers/Ghosts/Infestors/Medivacs; cancel Ares enemy-side Nexus hijack; fix ProxyMarauder 1-base pressure lock)

@@ -303,15 +303,19 @@ class MacroProtoss(OpeningBase):
             if u.type_id not in harmless_early
         ]
         # Ignore a lone scouting worker so it never aborts our 1:30 CyberneticsCore!
+        # Past 4:00 with >= 12 army supply, require a real threat wave (>=4 ground or >=3 air)
+        # so 1-2 stray Marauders/Lings never lock us on 1 base or freeze tech/expanding!
         non_worker_g = [u for u in g_threats if u.type_id not in WORKER_TYPES]
-        if non_worker_g or len(g_threats) >= 2:
+        min_g_pressure = 4 if (self.ai.time >= 240.0 and self.ai.supply_army >= 12) else 1
+        if len(non_worker_g) >= min_g_pressure or (self.ai.time < 240.0 and len(g_threats) >= 2):
             return True
         a_threats = [
             u
             for u in self.ai.mediator.get_main_air_threats_near_townhall
             if u.type_id not in harmless_early
         ]
-        if a_threats:
+        min_a_pressure = 3 if (self.ai.time >= 240.0 and self.ai.supply_army >= 12) else 1
+        if len(a_threats) >= min_a_pressure:
             return True
         # `get_did_enemy_rush` latches permanently once triggered (even from 1 early Zergling!):
         # only treat it as active early pressure while our army is still thin (< 16 supply).
@@ -549,6 +553,21 @@ class MacroProtoss(OpeningBase):
 
     @property
     def _warp_target(self) -> Point2:
+        # If any powered base is actively raided (e.g. Zergling runby at 3rd/4th/5th!),
+        # warp reinforcements directly onto that threatened base!
+        ready_pylons = self.ai.structures(UnitTypeId.PYLON).ready
+        if ready_pylons and self.ai.townhalls.amount >= 2:
+            g_threats = self.ai.mediator.get_main_ground_threats_near_townhall
+            if g_threats:
+                for th in self.ai.townhalls:
+                    if any(
+                        cy_distance_to_squared(e.position, th.position) < 256.0
+                        for e in g_threats
+                    ) and any(
+                        cy_distance_to_squared(p.position, th.position) < 196.0
+                        for p in ready_pylons
+                    ):
+                        return th.position
         if self.ai.townhalls.ready.amount >= 2:
             return self.ai.mediator.get_own_nat
         return self._macro_location
@@ -1036,12 +1055,25 @@ class MacroProtoss(OpeningBase):
         need_light_aa, need_heavy_aa = self._enemy_air_profile
         lurkers_active = self._check_lurkers_seen()
         pvp_splash_active = self._check_pvp_splash_seen()
+        own_army_upg = self.ai.mediator.get_own_army_dict
+        real_air_combat_cnt = (
+            len(own_army_upg[UnitTypeId.CARRIER])
+            + len(own_army_upg[UnitTypeId.TEMPEST])
+            + len(own_army_upg[UnitTypeId.VOIDRAY])
+            + int(cy_unit_pending(self.ai, UnitTypeId.CARRIER))
+            + int(cy_unit_pending(self.ai, UnitTypeId.TEMPEST))
+            + int(cy_unit_pending(self.ai, UnitTypeId.VOIDRAY))
+        )
+        real_phx_cnt = sum(
+            1 for u in own_army_upg[UnitTypeId.PHOENIX] if not u.is_hallucination
+        )
+        # NEVER burn 425m/425g on Air Weapons/Armor in PvZ before we actually have >=2 combat air
+        # units (or active heavy-AA / Muta defense) — saves massive gas for Colossi & Storm!
         active_air_combat = (
-            need_heavy_aa
-            or need_light_aa
-            or lurkers_active
-            or pvp_splash_active
-            or self.ai.structures(UnitTypeId.FLEETBEACON).ready
+            real_air_combat_cnt >= 2
+            or real_phx_cnt >= 4
+            or need_heavy_aa
+            or self._mutas_seen
         )
         if (
             UpgradeId.WARPGATERESEARCH not in self.ai.state.upgrades
@@ -1074,12 +1106,20 @@ class MacroProtoss(OpeningBase):
         # 2. Robotics Bay: Extended Thermal Lance (mandatory before pushing with Colossi!)
         self._try_research(UnitTypeId.ROBOTICSBAY, UpgradeId.EXTENDEDTHERMALLANCE)
 
-        # 3. Twilight Council: Blink strictly first in PvT/PvP OR vs Zerg Mutalisks; Charge first in standard PvZ!
-        twi_order = (
-            (UpgradeId.CHARGE, UpgradeId.BLINKTECH)
-            if (self.ai.enemy_race == Race.Zerg and not self._mutas_seen)
-            else (UpgradeId.BLINKTECH, UpgradeId.CHARGE)
+        # 3. Twilight Council: Blink strictly first in PvT/PvP OR vs Zerg Mutalisks;
+        #    in standard PvZ get Charge first, and hold BlinkTech (150g) until >=2 Colossi
+        #    (or 7:30) so Twilight never steals gas from Colossus #1/#2!
+        num_col_upg = len(own_army_upg[UnitTypeId.COLOSSUS]) + int(
+            cy_unit_pending(self.ai, UnitTypeId.COLOSSUS)
         )
+        if self.ai.enemy_race == Race.Zerg and not self._mutas_seen:
+            twi_order = (
+                (UpgradeId.CHARGE, UpgradeId.BLINKTECH)
+                if (num_col_upg >= 2 or self.ai.time >= 450.0)
+                else (UpgradeId.CHARGE,)
+            )
+        else:
+            twi_order = (UpgradeId.BLINKTECH, UpgradeId.CHARGE)
         self._try_research_ordered(UnitTypeId.TWILIGHTCOUNCIL, twi_order)
 
         # 4. Forge: +1 Weapons -> +1 Armor -> +2 Weapons -> +2 Armor -> +3/+3
@@ -1134,25 +1174,44 @@ class MacroProtoss(OpeningBase):
         )
 
         # 1. Supply Hygiene (negativeZero <1% target):
-        #    Ensure the natural gets a Pylon by Pylon #3 (~2:05) so Shield Batteries & Warp-ins
-        #    have power right at the natural choke instead of getting forced into the main!
+        #    Ensure the natural AND every outer base (3rd/4th/5th+) get a Pylon so Shield Batteries,
+        #    Photon Cannons, and emergency Warp-ins actually have power at every mineral line!
         nat_pos = self.ai.mediator.get_own_nat
+        all_pylons_cur = self.ai.structures(UnitTypeId.PYLON)
         nat_has_pylon = any(
             cy_distance_to_squared(p.position, nat_pos) < 169.0
-            for p in self.ai.structures(UnitTypeId.PYLON)
+            for p in all_pylons_cur
         )
         need_nat_pylon = (
             self.ai.townhalls.amount >= 2
-            and self.ai.structures(UnitTypeId.PYLON).amount >= 2
+            and all_pylons_cur.amount >= 2
             and not nat_has_pylon
         )
+        unpowered_outer_base: Point2 | None = None
+        if not need_nat_pylon and self.ai.townhalls.amount >= 3 and self.ai.time >= 250.0:
+            g_grid_py = self.ai.mediator.get_ground_grid
+            for th in self.ai.townhalls:
+                if cy_distance_to_squared(th.position, self.ai.start_location) < 64.0:
+                    continue
+                if th.build_progress < 0.65:
+                    continue
+                if not any(
+                    cy_distance_to_squared(p.position, th.position) < 169.0
+                    for p in all_pylons_cur
+                ) and self.ai.mediator.is_position_safe(grid=g_grid_py, position=th.position):
+                    unpowered_outer_base = th.position
+                    break
         pylon_loc = (
             nat_pos
             if need_nat_pylon
             else (
-                self._warp_target
-                if self.ai.structures(UnitTypeId.PYLON).amount >= 6
-                else self._macro_location
+                unpowered_outer_base
+                if unpowered_outer_base is not None
+                else (
+                    self._warp_target
+                    if all_pylons_cur.amount >= 6
+                    else self._macro_location
+                )
             )
         )
         macro.add(
@@ -1164,10 +1223,18 @@ class MacroProtoss(OpeningBase):
         supply_buffer = min(16, max(8, num_gates + num_robos * 3 + 2))
         max_pending_pylons = 2 if self.ai.supply_used >= 70 else 1
         if (
-            self.ai.supply_cap < 200
-            and (
+            (
                 need_nat_pylon
-                or (self.ai.supply_used >= 20 and self.ai.supply_left <= supply_buffer)
+                or (
+                    unpowered_outer_base is not None
+                    and self.ai.already_pending(UnitTypeId.PYLON) == 0
+                    and self.ai.minerals >= 150
+                )
+                or (
+                    self.ai.supply_cap < 200
+                    and self.ai.supply_used >= 20
+                    and self.ai.supply_left <= supply_buffer
+                )
             )
             and self.ai.already_pending(UnitTypeId.PYLON) < max_pending_pylons
             and self.ai.minerals >= 100
@@ -1177,7 +1244,7 @@ class MacroProtoss(OpeningBase):
                     base_location=pylon_loc,
                     structure_id=UnitTypeId.PYLON,
                     production=False,
-                    to_count=self.ai.structures(UnitTypeId.PYLON).amount + 1,
+                    to_count=all_pylons_cur.amount + 1,
                 )
             )
 
@@ -1361,11 +1428,16 @@ class MacroProtoss(OpeningBase):
         has_beacon_ready = any(
             s.is_ready for s in own_structs[UnitTypeId.FLEETBEACON]
         )
+        # CRITICAL PvZ fix: NEVER suicide our 6:00-8:30 ground defense into premature 3-Stargate
+        # FleetBeacon Skytoss while we only have 0-1 Colossus & 35 army supply! First crush Zerg's
+        # 7:00 Hydra/Ling/Lurker wave with 3-4 Colossi + Immortals + Charge Zealots + Storm/Archons,
+        # THEN transition into Carriers once stabilized on 4 bases with >=85 army supply (9:30+)!
         want_skytoss = (
             self.ai.enemy_race == Race.Zerg
             and lurkers_seen
-            and ready_bases >= (2 if has_beacon_ready else 3)
-            and self.ai.time >= 360.0
+            and ready_bases >= (3 if has_beacon_ready else 4)
+            and self.ai.time >= 570.0
+            and self.ai.supply_army >= (70 if has_beacon_ready else 85)
         )
         want_pvp_skytoss = (
             self.ai.enemy_race == Race.Protoss
@@ -1474,7 +1546,7 @@ class MacroProtoss(OpeningBase):
             else (
                 2
                 if (want_any_skytoss and has_beacon_ready)
-                else (3 if (self.ai.enemy_race != Race.Zerg or lurkers_seen) else 4)
+                else (4 if self.ai.enemy_race == Race.Zerg else 3)
             )
         )
         want_colossus_now = (
@@ -1562,13 +1634,24 @@ class MacroProtoss(OpeningBase):
                 and self.ai.vespene < 250
             )
         )
-        if idle_robos:
-            robo = idle_robos[0]
-            if need_obs_now:
+        # Loop over ALL idle Robos so 2 Robos can build Colossus + Colossus / Immortal simultaneously!
+        # When RoboticsBay is ready and we have <2 Colossi (with >=1 Observer already), prioritize
+        # Colossus #1/#2 AHEAD of Observer #2/#3 so 2 Colossi pop BEFORE Zerg's 7:00 Hydra wave!
+        pvz_colossus_rush_priority = (
+            self.ai.enemy_race == Race.Zerg
+            and want_colossus_now
+            and num_colossi < 2
+            and cur_obs >= 1
+        )
+        for robo in idle_robos:
+            if need_obs_now and not pvz_colossus_rush_priority:
                 if self.ai.can_afford(UnitTypeId.OBSERVER):
                     robo.train(UnitTypeId.OBSERVER)
+                    cur_obs += 1
+                    need_obs_now = cur_obs < want_obs
                 elif self.ai.vespene >= 75:
                     saving_for_robo = True
+                    break
             elif (
                 not need_heavy_aa
                 and not yield_gas_to_carriers
@@ -1576,17 +1659,32 @@ class MacroProtoss(OpeningBase):
             ):
                 if want_colossus_now and (
                     self.ai.vespene >= 200
-                    or (num_colossi < 2 and self.ai.vespene >= 125 and allow_robo_reserve)
+                    or (
+                        num_colossi < 2
+                        and self.ai.vespene >= 100
+                        and (allow_robo_reserve or self.ai.enemy_race == Race.Zerg)
+                    )
                 ):
                     if self.ai.can_afford(UnitTypeId.COLOSSUS):
                         robo.train(UnitTypeId.COLOSSUS)
-                    elif allow_robo_reserve:
+                        num_colossi += 1
+                        want_colossus_now = num_colossi < colossus_cap
+                    elif allow_robo_reserve or (self.ai.enemy_race == Race.Zerg and num_colossi < 2):
                         saving_for_robo = True
+                        break
+                elif need_obs_now:
+                    if self.ai.can_afford(UnitTypeId.OBSERVER):
+                        robo.train(UnitTypeId.OBSERVER)
+                        cur_obs += 1
+                        need_obs_now = cur_obs < want_obs
                 elif want_immortal_now and self.ai.vespene >= 100:
                     if self.ai.can_afford(UnitTypeId.IMMORTAL):
                         robo.train(UnitTypeId.IMMORTAL)
+                        num_immortals += 1
+                        want_immortal_now = num_immortals < immortal_cap
                     elif allow_robo_reserve:
                         saving_for_robo = True
+                        break
 
         # 3b-ii. Early RoboticsFacility priority in ALL matchups (~2:05 PvZ/PvP, ~2:10 PvT)
         #        so Immortal #1 pops at ~3:20 vs Roach rushes and Colossus #1 pops BEFORE 6:30 vs Stim Bio!
@@ -1833,10 +1931,19 @@ class MacroProtoss(OpeningBase):
                 and has_beacon_ready
                 and (num_carriers + num_tempests) < 7
             )
-            ht_gas_floor = 450 if carrier_ramp else (150 if muta_defense else 200)
-            pair_gas_floor = 550 if carrier_ramp else (225 if muta_defense else 300)
+            ht_gas_floor = (
+                450
+                if carrier_ramp
+                else (150 if (muta_defense or self.ai.enemy_race == Race.Zerg) else 200)
+            )
+            pair_gas_floor = (
+                550
+                if carrier_ramp
+                else (225 if muta_defense else (250 if self.ai.enemy_race == Race.Zerg else 300))
+            )
             archon_cap = 8 if muta_defense else 6
-            want_storm_ht = storm_tech_active and cur_hts < 3 and self.ai.vespene >= ht_gas_floor
+            want_storm_ht_cap = 4 if self.ai.enemy_race == Race.Zerg else 3
+            want_storm_ht = storm_tech_active and cur_hts < want_storm_ht_cap and self.ai.vespene >= ht_gas_floor
             need_pair_ht = (not storm_tech_active or muta_defense) and (cur_hts % 2 == 1) and self.ai.vespene >= ht_gas_floor
             want_new_pair = cur_archons < archon_cap and self.ai.vespene >= pair_gas_floor and self.ai.minerals >= 100
             if (want_storm_ht or need_pair_ht or want_new_pair) and self.ai.can_afford(UnitTypeId.HIGHTEMPLAR):
@@ -2274,6 +2381,24 @@ class MacroProtoss(OpeningBase):
         #            tiles off-center immediately.
         #         3. Only allow Ares's ExpansionController to expand past midline once EVERY our-side
         #            base is already taken!
+        # Cancel Ares BuildingManager enemy-side Nexus hijack: if our Probe bumped into a burrowed
+        # Zergling on an our-side base, Ares's building_manager.py:305 silently redirects it to
+        # `get_next_expansion_location()` which can jump past midline onto Zerg's half (PylonAIE!).
+        if own_side_untaken and bm is not None:
+            bt_chk = getattr(bm, "building_tracker", None)
+            if isinstance(bt_chk, dict):
+                for w_tag_chk, entry_chk in list(bt_chk.items()):
+                    if isinstance(entry_chk, dict) and entry_chk.get("id") == UnitTypeId.NEXUS:
+                        t_chk = entry_chk.get("target")
+                        if isinstance(t_chk, Point2) and cy_distance_to_squared(
+                            t_chk, self.ai.start_location
+                        ) >= cy_distance_to_squared(t_chk, en_main):
+                            bt_chk.pop(w_tag_chk, None)
+                            if self.ai.workers.find_by_tag(w_tag_chk) is not None:
+                                self.ai.mediator.assign_role(
+                                    tag=w_tag_chk, role=UnitRole.GATHERING
+                                )
+
         if can_expand_now and (not saving_for_robo or overdue_for_nexus):
             ground_grid_exp = self.ai.mediator.get_ground_grid
             own_side_clean = [
@@ -2398,16 +2523,22 @@ class MacroProtoss(OpeningBase):
                 )
             )
 
-        # 5. Early Shield Battery defense (1 Battery at natural by 2:10, 3 vs Marine rush, up to 5 vs Mutas)
+        # 5. Early Shield Battery defense (1 Battery at natural by 2:10, 3 vs Marine rush,
+        #    up to 5 vs Mutas, and 1 Battery at EVERY outer base in PvZ vs Zergling runbys!)
         if core_ready and not saving_for_robo and (not saving_for_nexus or self._under_early_pressure):
             want_bats = 0
             if muta_defense:
-                want_bats = min(5, max(2, ready_bases + 1))
+                want_bats = min(6, max(2, ready_bases + 1))
             elif early_marine_rush:
                 want_bats = 3
             elif self._under_early_pressure or self.ai.time >= 130.0:
                 base_bats = max(2 if self._under_early_pressure else 1, ready_bases)
-                want_bats = min(4, base_bats)
+                bat_cap = (
+                    min(7, ready_bases + 1)
+                    if (self.ai.enemy_race == Race.Zerg and ready_bases >= 3)
+                    else 4
+                )
+                want_bats = min(bat_cap, base_bats)
             cur_bats = len(own_structs[UnitTypeId.SHIELDBATTERY]) + self.ai.already_pending(
                 UnitTypeId.SHIELDBATTERY
             )
@@ -2563,7 +2694,15 @@ class MacroProtoss(OpeningBase):
                     ):
                         _queue_tech(UnitTypeId.FLEETBEACON)
 
-            # High-gas Archon dump tech (in PvT wait until >=2 Colossi or Vikings>=4 so we never starve Colossus #1-#2!)
+            # High-gas Storm/Archon tech (in PvT AND PvZ wait until >=2 Colossi or 7:00 so
+            # TemplarArchive never steals 200g from Colossus #1-#2, then immediately drops for Storm!)
+            colossi_ready_for_ta = (
+                (self.ai.enemy_race == Race.Protoss)
+                or num_colossi >= 2
+                or enemy_vikings >= 4
+                or muta_defense
+                or self.ai.time >= (420.0 if self.ai.enemy_race == Race.Zerg else 450.0)
+            )
             pvt_colossi_ready = (
                 self.ai.enemy_race != Race.Terran
                 or num_colossi >= 2
@@ -2578,9 +2717,9 @@ class MacroProtoss(OpeningBase):
                 and not has_ta
                 and any(s.is_ready for s in own_structs[UnitTypeId.TWILIGHTCOUNCIL])
                 and self.ai.time >= (300.0 if (muta_defense or pvz_fast_archon) else 360.0)
-                and self.ai.vespene >= (200 if muta_defense else (225 if pvz_fast_archon else 350))
+                and self.ai.vespene >= (200 if muta_defense else (200 if pvz_fast_archon else 350))
                 and safe_for_heavy_tech
-                and pvt_colossi_ready
+                and colossi_ready_for_ta
             ):
                 _queue_tech(UnitTypeId.TEMPLARARCHIVE)
 
@@ -2700,8 +2839,16 @@ class MacroProtoss(OpeningBase):
             )
         ):
             want_cannons = (
-                min(8, ready_bases * 2)
-                if (muta_defense or (ready_bases >= 3 and self.ai.time >= 420.0))
+                min(12, ready_bases * 2)
+                if (
+                    muta_defense
+                    or (
+                        self.ai.enemy_race == Race.Zerg
+                        and ready_bases >= 3
+                        and self.ai.time >= 330.0
+                    )
+                    or (ready_bases >= 3 and self.ai.time >= 420.0)
+                )
                 else (
                     min(4, ready_bases)
                     if cloak_harass_seen
@@ -2772,11 +2919,17 @@ class MacroProtoss(OpeningBase):
             )
             and self.ai.minerals < 250
         )
+        # Never let `saving_for_carrier` freeze WarpGates when our army is thin (<75) or banking >=350m!
+        block_wg_for_carrier = (
+            saving_for_carrier
+            and self.ai.supply_army >= 75
+            and self.ai.minerals < 350
+        )
         if (
             not saving_for_robo
             and not saving_for_nexus
             and not saving_for_core
-            and not saving_for_carrier
+            and not block_wg_for_carrier
         ) or self.ai.minerals >= 525:
             allow_freeflow = (
                 (self.ai.vespene < 50 and self.ai.minerals >= 150)
@@ -3108,17 +3261,32 @@ class MacroProtoss(OpeningBase):
             elif th.is_ready:
                 safe_ths.append(th)
 
-        if not threatened_ths or not safe_ths:
+        if not threatened_ths:
             for tag in list(self._evac_probe_tags):
                 if self.ai.workers.find_by_tag(tag) is not None:
                     self.ai.mediator.assign_role(tag=tag, role=UnitRole.GATHERING)
             self._evac_probe_tags.clear()
             return
 
-        safe_ths.sort(
-            key=lambda th: cy_distance_to_squared(th.position, self.ai.start_location)
-        )
-        safe_th = safe_ths[0]
+        if safe_ths:
+            safe_ths.sort(
+                key=lambda th: cy_distance_to_squared(th.position, self.ai.start_location)
+            )
+            safe_th = safe_ths[0]
+        else:
+            # All bases have enemies nearby: pull outer-base Probes toward our Main Nexus!
+            safe_th = min(
+                self.ai.townhalls,
+                key=lambda th: cy_distance_to_squared(th.position, self.ai.start_location),
+            )
+            threatened_ths = [
+                tp
+                for tp in threatened_ths
+                if cy_distance_to_squared(tp, safe_th.position) > 64.0
+            ]
+            if not threatened_ths:
+                return
+
         safe_mfs = [
             mf
             for mf in self.ai.mineral_field
@@ -3126,24 +3294,57 @@ class MacroProtoss(OpeningBase):
         ]
         safe_mf = safe_mfs[0] if safe_mfs else None
 
+        # Precompute mineral tags belonging to threatened bases so we immediately intercept
+        # ANY Probe that Ares `Mining` tries to walk right back into a raided base!
+        danger_mf_tags = {
+            mf.tag
+            for mf in self.ai.mineral_field
+            if any(cy_distance_to_squared(mf.position, tp) < 144.0 for tp in threatened_ths)
+        }
+        danger_gas_tags = {
+            g.tag
+            for g in self.ai.gas_buildings
+            if any(cy_distance_to_squared(g.position, tp) < 144.0 for tp in threatened_ths)
+        }
+        danger_res_tags = danger_mf_tags | danger_gas_tags
+
         still_evac: set[int] = set()
         for w in self.ai.workers:
             in_danger_zone = any(
-                cy_distance_to_squared(w.position, tp) < 144.0 for tp in threatened_ths
+                cy_distance_to_squared(w.position, tp) < 169.0 for tp in threatened_ths
             ) or any(
                 cy_distance_to_squared(w.position, lp) < 144.0 for lp in lurker_pts
             )
-            if in_danger_zone:
+            heading_to_danger = False
+            if not in_danger_zone:
+                ot = w.order_target
+                if isinstance(ot, int) and ot in danger_res_tags:
+                    heading_to_danger = True
+                elif isinstance(ot, Point2) and any(
+                    cy_distance_to_squared(ot, tp) < 144.0 for tp in threatened_ths
+                ):
+                    heading_to_danger = True
+            # Keep already-evacuated Probes mining at `safe_mf` until the raid clears so
+            # Ares `Mining` NEVER ping-pongs 50 Probes back one-by-one into Zerglings!
+            keep_safe = (
+                in_danger_zone
+                or heading_to_danger
+                or w.tag in self._evac_probe_tags
+            )
+            if keep_safe:
                 if w.tag not in self._evac_probe_tags:
                     self.ai.mediator.assign_role(tag=w.tag, role=UnitRole.DEFENDING)
                 still_evac.add(w.tag)
                 if safe_mf is not None:
-                    w.gather(safe_mf)
+                    if w.order_target != safe_mf.tag and (
+                        in_danger_zone
+                        or heading_to_danger
+                        or w.is_idle
+                        or cy_distance_to_squared(w.position, safe_th.position) > 169.0
+                    ):
+                        w.gather(safe_mf)
                 else:
                     w.move(safe_th.position)
-            elif w.tag in self._evac_probe_tags:
-                # Reached safe distance from threats -> resume normal mining!
-                self.ai.mediator.assign_role(tag=w.tag, role=UnitRole.GATHERING)
 
         self._evac_probe_tags = still_evac
 
@@ -4803,8 +5004,50 @@ class MacroProtoss(OpeningBase):
         else:
             safe_anchor = self._macro_location
 
+        # High-value enemy spellcasters for instant Feedback (range 10, 50 energy):
+        # shuts down Zerg Vipers/Infestors before Abduct/PBomb/Fungal and Terran Ghosts/Medivacs/Ravens!
+        feedback_priority = {
+            UnitTypeId.VIPER: 4,
+            UnitTypeId.GHOST: 4,
+            UnitTypeId.INFESTOR: 3,
+            UnitTypeId.RAVEN: 3,
+            UnitTypeId.HIGHTEMPLAR: 3,
+            UnitTypeId.MEDIVAC: 2,
+            UnitTypeId.ORACLE: 2,
+        }
+        feedback_targets = [
+            e
+            for e in self.ai.enemy_units
+            if not e.is_memory
+            and not e.is_snapshot
+            and (not e.is_cloaked or e.is_revealed)
+            and (not e.is_burrowed or e.is_revealed)
+            and e.type_id in feedback_priority
+            and e.energy >= (75.0 if e.type_id == UnitTypeId.MEDIVAC else 50.0)
+        ]
+        feedback_used_tags: set[int] = set()
+
         for ht in hts:
             cast_done = False
+            # 1. Priority Feedback on charged Vipers / Ghosts / Infestors / Ravens / Medivacs
+            if ht.energy >= 50 and feedback_targets:
+                fb_cands = [
+                    e
+                    for e in feedback_targets
+                    if e.tag not in feedback_used_tags
+                    and cy_distance_to_squared(ht.position, e.position) <= 104.0
+                ]
+                if fb_cands:
+                    best_fb = max(
+                        fb_cands,
+                        key=lambda e: (feedback_priority[e.type_id], float(e.energy)),
+                    )
+                    ht(AbilityId.FEEDBACK_FEEDBACK, best_fb)
+                    feedback_used_tags.add(best_fb.tag)
+                    cast_done = True
+            if cast_done:
+                continue
+            # 2. Psionic Storm on densest enemy combat cluster
             if storm_ready and ht.energy >= 75 and storm_targets:
                 in_cast_range = [
                     e
